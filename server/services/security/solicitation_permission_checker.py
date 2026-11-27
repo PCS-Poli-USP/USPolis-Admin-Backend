@@ -9,13 +9,15 @@ from server.repositories.solicitation_repository import (
 )
 from server.services.security.base_permission_checker import PermissionChecker
 from server.services.security.buildings_permission_checker import (
-    BuildingPermissionChecker,
+    ForbiddenBuildingAccess,
 )
 from server.services.security.classrooms_permission_checker import (
     ClassroomPermissionChecker,
 )
 from server.services.security.role_permission_evaluator import PermissionIndex
-from server.utils.enums.actions_enums import ClassroomAction
+from server.utils.enums.actions_enums import ClassroomAction, translate_action
+from server.utils.enums.resources_enums import Resource
+from server.utils.must_be_int import must_be_int
 
 
 class SolicitationPermissionChecker(PermissionChecker[Solicitation]):
@@ -25,10 +27,8 @@ class SolicitationPermissionChecker(PermissionChecker[Solicitation]):
 
     def __init__(self, user: User, session: Session, permission_index: PermissionIndex):
         super().__init__(user=user, session=session)
+        self.permission_index = permission_index
         self.classroom_checker = ClassroomPermissionChecker(
-            user=user, session=session, permission_index=permission_index
-        )
-        self.building_checker = BuildingPermissionChecker(
             user=user, session=session, permission_index=permission_index
         )
 
@@ -60,13 +60,29 @@ class SolicitationPermissionChecker(PermissionChecker[Solicitation]):
         solicitation: Solicitation,
         action: ClassroomAction,
     ) -> None:
-        classroom = solicitation.reservation.get_classroom()
-        if classroom:
+        """Same rule as Solicitation.get_administrative_users: the classroom
+        that handles the solicitation (allocated, or the solicited one while
+        nothing is allocated), or, with no classroom, only the building main
+        group or a role permission on the building itself. A group restricted
+        to some classrooms never handles solicitations for the whole building."""
+        classroom = solicitation.get_responsible_classroom()
+        if classroom is not None:
             self.classroom_checker.check_permission(classroom, action)
             return
         building = solicitation.building
-        if building:
-            self.building_checker.check_permission(building, action)
+        main_group_id = building.main_group_id
+        if main_group_id is not None and main_group_id in self.user.group_ids_set():
+            return
+        if self.permission_index.has_permission(
+            resource=Resource.BUILDING,
+            action=action,
+            resource_id=must_be_int(building.id),
+        ):
+            return
+        raise ForbiddenBuildingAccess(
+            f"Usuário não tem permissão para {translate_action(action)} "
+            f"a solicitação de sala {solicitation.reservation.title}"
+        )
 
     def __solicitation_list_permission_checker(
         self,

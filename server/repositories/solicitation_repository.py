@@ -1,6 +1,7 @@
 from datetime import date
 from typing import cast
 from fastapi import HTTPException, status
+from sqlalchemy import ColumnElement, and_, or_, true
 from sqlalchemy.exc import NoResultFound
 from sqlmodel import Session, col, select
 from server.models.database.reservation_db_model import Reservation
@@ -25,7 +26,13 @@ from server.repositories.event_repository import EventRepository
 from server.repositories.exam_repository import ExamRepository
 from server.repositories.meeting_repository import MeetingRepository
 from server.repositories.occurrence_repository import OccurrenceRepository
+from server.services.security.role_permission_evaluator import (
+    PermissionIndex,
+    build_permission_index,
+)
 from server.utils.brazil_datetime import BrazilDatetime
+from server.utils.enums.actions_enums import ClassroomAction
+from server.utils.enums.resources_enums import Resource
 from server.utils.enums.reservation_status import ReservationStatus
 from server.utils.enums.reservation_type import ReservationType
 from server.utils.must_be_int import must_be_int
@@ -64,12 +71,61 @@ class SolicitationRepository:
         return list(solicitations)
 
     @staticmethod
+    def visible_to(
+        user: User, permission_index: PermissionIndex | None = None
+    ) -> ColumnElement[bool]:
+        """SQL filter with the rule of Solicitation.get_administrative_users
+        and SolicitationPermissionChecker, for listings: the solicitations of
+        the classrooms the user handles (allocated classroom, or the solicited
+        one while nothing is allocated), plus those without any classroom in
+        the buildings whose main group the user is in. A role granting
+        RESERVE on a classroom counts as access to it, and one granting it on
+        a building covers everything in that building. Needs Schedule joined.
+        Admins see all."""
+        if user.is_admin:
+            return true()
+        if permission_index is None:
+            permission_index = build_permission_index(user)
+        classroom_ids = user.classrooms_ids_set() | permission_index.granted_ids(
+            resource=Resource.CLASSROOM, action=ClassroomAction.RESERVE
+        )
+        role_building_ids = permission_index.granted_ids(
+            resource=Resource.BUILDING, action=ClassroomAction.RESERVE
+        )
+        main_group_building_ids = {
+            group.building_id
+            for group in user.groups
+            if group.building.main_group_id == group.id
+        }
+        allocated = col(Schedule.classroom_id)
+        solicited = col(Solicitation.solicited_classroom_id)
+        return or_(
+            col(Solicitation.building_id).in_(role_building_ids),
+            allocated.in_(classroom_ids),
+            and_(allocated.is_(None), solicited.in_(classroom_ids)),
+            and_(
+                allocated.is_(None),
+                solicited.is_(None),
+                col(Solicitation.building_id).in_(main_group_building_ids),
+            ),
+        )
+
+    @staticmethod
     def get_by_buildings_ids_paginated(
-        building_ids: list[int], pagination: PaginationInput, session: Session
+        building_ids: list[int],
+        user: User,
+        pagination: PaginationInput,
+        session: Session,
+        permission_index: PermissionIndex | None = None,
     ) -> Page[Solicitation]:
         statement = (
             select(Solicitation)
-            .where(col(Solicitation.building_id).in_(building_ids))
+            .join(Reservation, col(Solicitation.reservation_id) == col(Reservation.id))
+            .join(Schedule, col(Reservation.id) == col(Schedule.reservation_id))
+            .where(
+                col(Solicitation.building_id).in_(building_ids),
+                SolicitationRepository.visible_to(user, permission_index),
+            )
             .order_by(col(Solicitation.updated_at).desc())
         )
         return Page.paginate(statement, pagination, session)
@@ -92,7 +148,10 @@ class SolicitationRepository:
 
     @staticmethod
     def get_pending_by_buildings_ids(
-        building_ids: list[int], session: Session
+        building_ids: list[int],
+        user: User,
+        session: Session,
+        permission_index: PermissionIndex | None = None,
     ) -> list[Solicitation]:
         today = date.today()
         statement = (
@@ -101,6 +160,7 @@ class SolicitationRepository:
             .join(Schedule, col(Reservation.id) == col(Schedule.reservation_id))
             .where(
                 col(Solicitation.building_id).in_(building_ids),
+                SolicitationRepository.visible_to(user, permission_index),
                 col(Reservation.status) == ReservationStatus.PENDING,
                 col(Schedule.end_date) >= today,
             )
@@ -245,6 +305,9 @@ class SolicitationRepository:
                 id=must_be_int(reservation.exam.id),
                 input=cast(ExamUpdate, reservation_data),
                 session=session,
+                # Editing a solicitation never books the classroom: only
+                # approve() does.
+                allocate=False,
             )
 
         elif reservation.type == ReservationType.EVENT and reservation.event:
@@ -253,6 +316,9 @@ class SolicitationRepository:
                 id=must_be_int(reservation.event.id),
                 input=cast(EventUpdate, reservation_data),
                 session=session,
+                # Editing a solicitation never books the classroom: only
+                # approve() does.
+                allocate=False,
             )
 
         elif reservation.type == ReservationType.MEETING and reservation.meeting:
@@ -261,6 +327,9 @@ class SolicitationRepository:
                 id=must_be_int(reservation.meeting.id),
                 input=cast(MeetingUpdate, reservation_data),
                 session=session,
+                # Editing a solicitation never books the classroom: only
+                # approve() does.
+                allocate=False,
             )
 
         solicitation.updated_at = BrazilDatetime.now_utc()

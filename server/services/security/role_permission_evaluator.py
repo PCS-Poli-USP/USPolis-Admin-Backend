@@ -66,6 +66,13 @@ class PermissionIndex:
             return True
         return key in self._wildcard and action not in GLOBAL_WILDCARD_ADMIN_ONLY_ACTIONS
 
+    def granted_ids(self, *, resource: Resource, action: PermissionAction) -> frozenset[int]:
+        """Ids of `resource` this user was granted `action` on directly, for SQL
+        filters over listings. Global wildcards are not expanded: callers
+        handle `is_admin` themselves, and a non-admin wildcard never covers
+        the actions in GLOBAL_WILDCARD_ADMIN_ONLY_ACTIONS."""
+        return self._exact.get((resource, action), _EMPTY_IDS)
+
     def has_classroom_permission(
         self, *, action: ClassroomAction, classroom_id: int | None, building_id: int | None
     ) -> bool:

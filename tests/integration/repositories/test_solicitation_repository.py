@@ -318,6 +318,7 @@ class TestGetByBuildingsIdsPaginated:
 
         page = SolicitationRepository.get_by_buildings_ids_paginated(
             building_ids=[must_be_int(building.id)],
+            user=admin_user,
             pagination=PaginationInput(page=1, page_size=10),
             session=session,
         )
@@ -419,7 +420,7 @@ class TestGetPendingByBuildingsIds:
         session.commit()
 
         found = SolicitationRepository.get_pending_by_buildings_ids(
-            building_ids=[must_be_int(building.id)], session=session
+            building_ids=[must_be_int(building.id)], user=admin_user, session=session
         )
 
         ids = [s.id for s in found]

@@ -42,4 +42,6 @@ router.include_router(AuthRouter)
 router.include_router(CourseRouter)
 router.include_router(CurriculumRouter)
 router.include_router(CurriculumSubjectRouter)
+# Plain route, not app.mount(StaticFiles): see static_routes.py. Serves the
+# email logo.
 router.include_router(StaticRouter)

@@ -81,7 +81,8 @@ fallback — see below). Two design rules keep this mapping predictable:
 | Delete a classroom | `CLASSROOM` | `DELETE` | Wildcard grant is admin-only |
 | Allocate/reallocate a classroom to a class's weekly schedule | `CLASSROOM` | `ALLOCATE` | Also requires `UPDATE` on the `Class` that owns the `Schedule` |
 | Create/update/cancel a `Reservation`, `Meeting`, `Event`, or `Exam` | `CLASSROOM` (or `BUILDING` if the booking has no classroom yet) | `RESERVE` | Covers the entire booking lifecycle, including deletion |
-| Approve/deny a `Solicitation` | `CLASSROOM` | `RESERVE` | Approving/denying is fundamentally creating-or-refusing a `Reservation` |
+| Approve/deny a `Solicitation` | `CLASSROOM` (or `BUILDING` if it has no classroom) | `RESERVE` | Approving/denying is fundamentally creating-or-refusing a `Reservation`. The classroom is the allocated one, or the solicited one while nothing is allocated (`Solicitation.get_responsible_classroom`). With no classroom, only the building main group or a `BUILDING` grant handles it: a group restricted to some classrooms never does |
+| List solicitations (`GET /solicitations`, `/solicitations/pending`) | `CLASSROOM` / `BUILDING` | `RESERVE` | Same rule as approve/deny, as a SQL filter (`SolicitationRepository.visible_to`): only the solicitations the user would be allowed to approve |
 | Create/update a `Solicitation` targeting a `restricted` classroom | `CLASSROOM` | `REQUEST` | Only checked when the targeted classroom has `restricted=True`; unrestricted classrooms or solicitations with no classroom chosen yet need no check here |
 | Create a subject ("disciplina") | `BUILDING` | `CREATE` | |
 | Read a subject | `BUILDING` | `READ` | |

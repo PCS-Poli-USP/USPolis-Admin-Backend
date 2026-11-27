@@ -35,6 +35,7 @@ class SolicitationRepositoryAdapter:
         self.owned_building_ids = owned_building_ids
         self.session = session
         self.user = user
+        self.permission_index = permission_index
         self.classroom_checker = ClassroomPermissionChecker(
             user=user, session=session, permission_index=permission_index
         )
@@ -45,13 +46,18 @@ class SolicitationRepositoryAdapter:
     def get_all(self, pagination: PaginationInput) -> Page[Solicitation]:
         return SolicitationRepository.get_by_buildings_ids_paginated(
             building_ids=self.owned_building_ids,
+            user=self.user,
             pagination=pagination,
             session=self.session,
+            permission_index=self.permission_index,
         )
 
     def get_pending(self) -> list[Solicitation]:
         return SolicitationRepository.get_pending_by_buildings_ids(
-            building_ids=self.owned_building_ids, session=self.session
+            building_ids=self.owned_building_ids,
+            user=self.user,
+            session=self.session,
+            permission_index=self.permission_index,
         )
 
     def __check_restricted_classroom(self, classroom_id: int | None) -> None:
