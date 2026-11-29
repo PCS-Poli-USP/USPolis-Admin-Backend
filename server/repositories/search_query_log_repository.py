@@ -47,6 +47,8 @@ class SearchQueryStat:
     empty_searches: int
     last_result_count: int
     last_searched_at: datetime
+    # Results opened from this query (searchclickdaily).
+    clicks: int = 0
 
 
 @dataclass
@@ -54,6 +56,8 @@ class SearchQueryTotals:
     searches: int
     distinct_queries: int
     empty_searches: int
+    # Distinct queries with at least one result opened.
+    clicked_queries: int = 0
 
 
 # ON CONFLICT: two requests creating the same row at once end up as one row
@@ -73,23 +77,38 @@ _UPSERT_SQL = text(
     """
 )
 
+# only_unclicked: queries that found something (in their latest search) but
+# whose results nobody opened, i.e. a ranking (or title) people do not trust.
 _STATS_SQL = text(
     """
-    SELECT
-        query,
-        sum(searches) AS searches,
-        sum(empty_searches) AS empty_searches,
-        (array_agg(last_result_count ORDER BY last_searched_at DESC))[1]
-            AS last_result_count,
-        max(last_searched_at) AS last_searched_at
-    FROM searchquerylog
-    WHERE day >= :since
-    GROUP BY query
-    HAVING NOT :only_empty OR sum(empty_searches) > 0
+    WITH queries AS (
+        SELECT
+            query,
+            sum(searches) AS searches,
+            sum(empty_searches) AS empty_searches,
+            (array_agg(last_result_count ORDER BY last_searched_at DESC))[1]
+                AS last_result_count,
+            max(last_searched_at) AS last_searched_at
+        FROM searchquerylog
+        WHERE day >= :since
+        GROUP BY query
+    ),
+    clicks AS (
+        SELECT query, sum(clicks) AS clicks
+        FROM searchclickdaily
+        WHERE day >= :since
+        GROUP BY query
+    )
+    SELECT q.*, COALESCE(c.clicks, 0) AS clicks
+    FROM queries q
+    LEFT JOIN clicks c ON c.query = q.query
+    WHERE (NOT :only_empty OR q.empty_searches > 0)
+      AND (NOT :only_unclicked
+           OR (COALESCE(c.clicks, 0) = 0 AND q.last_result_count > 0))
     ORDER BY
-        CASE WHEN :only_empty THEN sum(empty_searches) ELSE sum(searches) END DESC,
-        max(last_searched_at) DESC,
-        query
+        CASE WHEN :only_empty THEN q.empty_searches ELSE q.searches END DESC,
+        q.last_searched_at DESC,
+        q.query
     LIMIT :limit
     """
 )
@@ -99,7 +118,12 @@ _TOTALS_SQL = text(
     SELECT
         COALESCE(sum(searches), 0) AS searches,
         count(DISTINCT query) AS distinct_queries,
-        COALESCE(sum(empty_searches), 0) AS empty_searches
+        COALESCE(sum(empty_searches), 0) AS empty_searches,
+        (
+            SELECT count(DISTINCT c.query)
+            FROM searchclickdaily c
+            WHERE c.day >= :since
+        ) AS clicked_queries
     FROM searchquerylog
     WHERE day >= :since
     """
@@ -168,13 +192,26 @@ class SearchQueryLogRepository:
 
     @staticmethod
     def get_stats(
-        *, since: date, only_empty: bool, limit: int, session: Session
+        *,
+        since: date,
+        only_empty: bool,
+        limit: int,
+        session: Session,
+        only_unclicked: bool = False,
     ) -> list[SearchQueryStat]:
         """Searches per normalized query from `since` on (all type filters
-        together), most searched first. With `only_empty`, only queries that
-        returned nothing at least once, ordered by how often that happened."""
+        together), most searched first, with the results opened from each.
+        With `only_empty`, only queries that returned nothing at least once,
+        ordered by how often that happened. With `only_unclicked`, only
+        queries that found something but whose results nobody opened."""
         rows = session.connection().execute(
-            _STATS_SQL, {"since": since, "only_empty": only_empty, "limit": limit}
+            _STATS_SQL,
+            {
+                "since": since,
+                "only_empty": only_empty,
+                "only_unclicked": only_unclicked,
+                "limit": limit,
+            },
         )
         return [
             SearchQueryStat(
@@ -183,6 +220,7 @@ class SearchQueryLogRepository:
                 empty_searches=int(row.empty_searches),
                 last_result_count=int(row.last_result_count),
                 last_searched_at=row.last_searched_at,
+                clicks=int(row.clicks),
             )
             for row in rows
         ]
@@ -194,6 +232,7 @@ class SearchQueryLogRepository:
             searches=int(row.searches),
             distinct_queries=int(row.distinct_queries),
             empty_searches=int(row.empty_searches),
+            clicked_queries=int(row.clicked_queries),
         )
 
     @staticmethod

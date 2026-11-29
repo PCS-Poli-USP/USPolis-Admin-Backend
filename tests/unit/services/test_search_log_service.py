@@ -8,9 +8,14 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from server.services import search_log_service
 from server.services.search_log_service import (
     IP_QUOTA_KEY_TTL_SECONDS,
+    _first_time_today,
+    click_key,
+    impression_key,
     ip_quota_key,
+    page_results_per_type,
     take_new_query_slot,
 )
+from server.utils.enums.search_entity_type import SearchEntityType
 
 DAY = date(2026, 11, 22)
 
@@ -73,3 +78,45 @@ async def test_fails_open_when_redis_errors(
     monkeypatch.setattr(redis, "pipeline", broken_pipeline)
 
     assert await take_new_query_slot("203.0.113.7", DAY)
+
+
+def test_impression_key_holds_no_query_text() -> None:
+    key = impression_key("203.0.113.7", DAY, "calculo diferencial", [])
+
+    assert key.startswith("si:203.0.113.7:2026-11-22:")
+    assert "calculo" not in key
+    assert key != impression_key("203.0.113.7", DAY, "calculo diferencial", ["exam"])
+
+
+def test_click_key_names_client_day_and_document() -> None:
+    assert click_key("203.0.113.7", DAY, "subject:7") == (
+        "sc:doc:203.0.113.7:2026-11-22:subject:7"
+    )
+
+
+def test_page_shape_matches_the_search_page() -> None:
+    assert page_results_per_type(None) == 5
+    assert page_results_per_type([SearchEntityType.EXAM, SearchEntityType.EVENT]) == 5
+    assert page_results_per_type([SearchEntityType.EXAM]) == 20
+
+
+@pytest.mark.asyncio
+async def test_first_time_today_is_true_once(redis: FakeAsyncRedis) -> None:
+    results = [await _first_time_today("sc:doc:x", "test") for _ in range(3)]
+
+    assert results == [True, False, False]
+    assert 0 < await redis.ttl("sc:doc:x") <= IP_QUOTA_KEY_TTL_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_first_time_today_fails_open(
+    redis: FakeAsyncRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken_set(*args: object, **kwargs: object) -> None:
+        raise RedisConnectionError("down")
+
+    monkeypatch.setattr(redis, "set", broken_set)
+
+    assert await _first_time_today("sc:doc:x", "test")
+    monkeypatch.setattr(search_log_service, "get_redis", lambda: None)
+    assert await _first_time_today("sc:doc:x", "test")

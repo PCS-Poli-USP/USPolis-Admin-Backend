@@ -13,6 +13,7 @@ from server.repositories.api_key_delivery_link_repository import (
 )
 from server.repositories.api_key_repository import ApiKeyRepository
 from server.repositories.search_query_log_repository import SearchQueryLogRepository
+from server.repositories.search_stats_repository import SearchStatsRepository
 from server.services.email.email_service import EmailService
 from server.services.security.api_key_auth import invalidate_api_key_cache
 from server.utils.brazil_datetime import BrazilDatetime
@@ -37,6 +38,18 @@ def purge_old_search_logs(session: Session) -> None:
     )
     deleted = SearchQueryLogRepository.delete_older_than(cutoff=cutoff, session=session)
     logger.info("Purged %d search query log(s) older than %s", deleted, cutoff)
+
+
+def purge_old_search_stats(session: Session) -> None:
+    """Only with SEARCH_STATS_RETENTION_DAYS > 0: by default the search
+    history is kept forever (popularity decays when read)."""
+    if CONFIG.search_stats_retention_days <= 0:
+        return
+    cutoff = BrazilDatetime.now_utc().date() - timedelta(
+        days=CONFIG.search_stats_retention_days
+    )
+    deleted = SearchStatsRepository.delete_older_than(cutoff=cutoff, session=session)
+    logger.info("Purged %d search stat row(s) older than %s", deleted, cutoff)
 
 
 def expire_api_key_links(session: Session) -> None:
@@ -108,6 +121,7 @@ def warn_expiring_api_keys(session: Session) -> None:
 DAILY_TASKS: list[Callable[[Session], None]] = [
     purge_old_access_logs,
     purge_old_search_logs,
+    purge_old_search_stats,
     expire_api_key_links,
     # Last: it commits on its own, key by key.
     warn_expiring_api_keys,

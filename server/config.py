@@ -65,6 +65,29 @@ class Settings(BaseModel):
     search_log_max_new_queries_per_day: int = config(
         "SEARCH_LOG_MAX_NEW_QUERIES_PER_DAY", default=5000, cast=int
     )  # pyright: ignore[reportAssignmentType]
+    # Learning from the search history (see docs/SEARCH.md, "Learning from
+    # the history"). Days the per-day stats are kept; 0 keeps them forever
+    # (popularity decays when read, so the full history costs no accuracy).
+    search_stats_retention_days: int = config(
+        "SEARCH_STATS_RETENTION_DAYS", default=0, cast=int
+    )  # pyright: ignore[reportAssignmentType]
+    # Distinct documents one client IP may credit with a click per day.
+    search_click_max_per_ip_per_day: int = config(
+        "SEARCH_CLICK_MAX_PER_IP_PER_DAY", default=300, cast=int
+    )  # pyright: ignore[reportAssignmentType]
+    # Half-lives of the exponential decay: long one for the ranking signal,
+    # short one for "trending".
+    search_popularity_half_life_days: float = config(
+        "SEARCH_POPULARITY_HALF_LIFE_DAYS", default=30.0, cast=float
+    )  # pyright: ignore[reportAssignmentType]
+    search_trend_half_life_days: float = config(
+        "SEARCH_TREND_HALF_LIFE_DAYS", default=7.0, cast=float
+    )  # pyright: ignore[reportAssignmentType]
+    # Weight of the popularity (0..1) in the search score. 0 turns it off;
+    # keep it under the title/exact-match weights (0.3 at most).
+    search_popularity_weight: float = config(
+        "SEARCH_POPULARITY_WEIGHT", default=0.0, cast=float
+    )  # pyright: ignore[reportAssignmentType]
     # CORS
     allowed_origins: list[str] = config(
         "ALLOWED_ORIGINS",

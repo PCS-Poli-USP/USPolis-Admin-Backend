@@ -177,6 +177,7 @@ ROUTE_REGISTRY: dict[RouteKey, Rule] = {
     ("POST", "/api-key-links/{link_id}/reveal"): PUBLIC,
     ("GET", "/search"): PUBLIC,
     ("POST", "/search/log"): PUBLIC,
+    ("POST", "/search/click"): PUBLIC,
     ("GET", "/search/documents/{doc_key}"): PUBLIC,
     # -- buildings
     ("GET", "/buildings/{building_id}"): GLOBAL_READ,
