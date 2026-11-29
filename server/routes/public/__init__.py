@@ -8,6 +8,7 @@ from server.routes.public.mobile_institutional_events_routes import (
 from server.routes.public.mobile_comments_routes import router as MobileCommentsRouter
 from server.routes.public.mobile_google_authentication_routes import (
     router as MobileGAuth,
+    login_router as MobileAppLoginRouter,
 )
 from server.routes.public.building_routes import router as BuildingRouter
 from server.routes.public.classroom_routes import router as ClassroomRouter
@@ -31,6 +32,7 @@ router.include_router(MobileClassRouter)
 router.include_router(MobileInstitutionalEventsRouter)
 router.include_router(MobileCommentsRouter)
 router.include_router(MobileGAuth)
+router.include_router(MobileAppLoginRouter)
 router.include_router(BuildingRouter)
 router.include_router(ClassroomRouter)
 router.include_router(SubjectRouter)
