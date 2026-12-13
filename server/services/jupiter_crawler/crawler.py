@@ -164,6 +164,10 @@ class JupiterCrawler:
             end_time: str = data[2].get_text(strip=True)
             professor: str = data[3].get_text(strip=True)
 
+            # Blank row
+            if week_day == "" and start_time == "" and end_time == "" and not professor:
+                continue
+
             # More than one professor - only the first row has info, the others only have
             # the additional professor
             if (
@@ -179,13 +183,9 @@ class JupiterCrawler:
                 )
                 continue
 
-            # More than one hour in same day - only week day is empty
-            if (
-                week_day == ""
-                and start_time != ""
-                and end_time != ""
-                and professor != ""
-            ):
+            # More than one hour in same day - only week day is empty (the
+            # professor may be empty too, when it isn't defined yet)
+            if week_day == "" and start_time != "" and end_time != "":
                 previous_schedule_info = schedules_infos[len(schedules_infos) - 1]
                 week_day_as_enum = previous_schedule_info.week_day
             else:
@@ -194,7 +194,7 @@ class JupiterCrawler:
             schedules_infos.append(
                 ScheduleInfo(
                     week_day=week_day_as_enum,
-                    professors=[professor],
+                    professors=[professor] if professor else [],
                     start_time=TimeUtils.time_from_string(start_time),
                     end_time=TimeUtils.time_from_string(end_time),
                 )
