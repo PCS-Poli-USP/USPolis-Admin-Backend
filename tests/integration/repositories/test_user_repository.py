@@ -1,8 +1,7 @@
 import pytest
+from fastapi import HTTPException
 from sqlalchemy.exc import NoResultFound
 from sqlmodel import Session
-
-from fastapi import HTTPException
 
 from server.models.database.building_db_model import Building
 from server.models.database.role_db_model import Role
@@ -21,7 +20,9 @@ from tests.factories.request.user_request_factory import UserRequestFactory
 def test_get_by_id_returns_the_matching_user(
     admin_user: User, session: Session
 ) -> None:
-    found = UserRepository.get_by_id(user_id=must_be_int(admin_user.id), session=session)
+    found = UserRepository.get_by_id(
+        user_id=must_be_int(admin_user.id), session=session
+    )
 
     assert found.id == admin_user.id
     assert found.email == admin_user.email

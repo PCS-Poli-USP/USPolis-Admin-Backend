@@ -3,9 +3,9 @@ import pytest
 from server.models.database.intentional_conflict_db_model import IntentionalConflict
 from server.models.http.responses.intentional_conflict_response_models import (
     BuildingIntentionalConflictMap,
-    InvalidIntentionalConflict,
     IntentionalConflictOccurrenceResponse,
     IntentionalConflictResponse,
+    InvalidIntentionalConflict,
 )
 from tests.utils.academic_test_utils import (
     make_building,
@@ -130,7 +130,9 @@ class TestBuildingIntentionalConflictMap:
         with pytest.raises(InvalidIntentionalConflict):
             BuildingIntentionalConflictMap.from_intentional_conflicts([conflict])
 
-    def test_groups_a_second_conflict_into_the_same_building_and_classroom(self) -> None:
+    def test_groups_a_second_conflict_into_the_same_building_and_classroom(
+        self,
+    ) -> None:
         building = make_building(name="Bloco A")
         classroom = make_classroom(building=building, name="Sala 1")
         subject = make_subject()

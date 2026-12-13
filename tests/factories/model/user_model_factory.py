@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Unpack
 
 from sqlmodel import Session
+
 from server.models.database.user_db_model import User
 from server.models.dicts.database.user_database_dicts import UserModelDict
 from tests.factories.base.user_base_factory import UserBaseFactory
@@ -22,6 +23,7 @@ class UserModelFactory(BaseModelFactory[User]):
             **core,
             "name": self.core_factory.get_random_name(),
             "email": self.core_factory.get_random_email(),
+            "receive_emails": True,
             "updated_at": datetime.now(),
             "last_visited": datetime.now(),
             "created_by_id": None,

@@ -1,7 +1,6 @@
 import pytest
 from sqlmodel import Session
 
-from server.deps.owned_building_ids import owned_building_ids
 from server.deps.repository_adapters.classroom_repository_adapter import (
     ClassroomInsertionOnInvalidGroup,
     ClassroomNameAlreadyExists,
@@ -27,15 +26,16 @@ from tests.factories.model.building_model_factory import BuildingModelFactory
 from tests.factories.model.classroom_model_factory import ClassroomModelFactory
 from tests.factories.model.group_model_factory import GroupModelFactory
 from tests.factories.request.classroom_request_factory import ClassroomRequestFactory
+from tests.utils.access_scope_test_utils import access_scope_for
 from tests.utils.permission_test_utils import RolePermissionTestHelper
 
 
 def _adapter(*, user: User, session: Session) -> ClassroomRepositoryAdapter:
     return ClassroomRepositoryAdapter(
-        owned_building_ids=owned_building_ids(user=user, session=session),
         session=session,
         user=user,
         permission_index=build_permission_index(user),
+        scope=access_scope_for(user, session),
     )
 
 
@@ -50,7 +50,11 @@ class TestGetAll:
         assert classroom.id in [c.id for c in classrooms]
 
     def test_restricted_user_sees_classrooms_via_main_group(
-        self, restricted_user: User, group: Group, classroom: Classroom, session: Session
+        self,
+        restricted_user: User,
+        group: Group,
+        classroom: Classroom,
+        session: Session,
     ) -> None:
         adapter = _adapter(user=restricted_user, session=session)
 
@@ -118,7 +122,11 @@ class TestGetById:
             adapter.get_by_id(must_be_int(classroom.id))
 
     def test_allows_via_granted_permission(
-        self, admin_user: User, common_user: User, classroom: Classroom, session: Session
+        self,
+        admin_user: User,
+        common_user: User,
+        classroom: Classroom,
+        session: Session,
     ) -> None:
         RolePermissionTestHelper.grant_classroom_permission(
             user=common_user,
@@ -146,7 +154,11 @@ class TestGetByIds:
 
 class TestGetByNameAndBuilding:
     def test_denies_without_permission(
-        self, common_user: User, building: Building, classroom: Classroom, session: Session
+        self,
+        common_user: User,
+        building: Building,
+        classroom: Classroom,
+        session: Session,
     ) -> None:
         adapter = _adapter(user=common_user, session=session)
 
@@ -216,7 +228,12 @@ class TestCreate:
         assert created.building_id == building.id
 
     def test_raises_on_duplicate_name_in_the_same_building(
-        self, admin_user: User, building: Building, group: Group, classroom: Classroom, session: Session
+        self,
+        admin_user: User,
+        building: Building,
+        group: Group,
+        classroom: Classroom,
+        session: Session,
     ) -> None:
         adapter = _adapter(user=admin_user, session=session)
         input = ClassroomRequestFactory(group=group).create_input(name=classroom.name)

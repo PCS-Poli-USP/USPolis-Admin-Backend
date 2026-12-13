@@ -1,8 +1,11 @@
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import JSONResponse
+from sqlmodel import Session
 
 from server.deps.authenticate import UserDep
 from server.deps.session_dep import SessionDep
+from server.models.database.user_db_model import User
+from server.models.database.user_schedule_db_model import UserSchedule
 from server.models.http.requests.jupiter_request_models import JupiterLoginRequest
 from server.models.http.requests.user_schedule_request_models import (
     UserScheduleRegister,
@@ -20,10 +23,10 @@ from server.services.jupiter_crawler.authenticated_crawler import (
     AuthenticatedJupiterCrawler,
     JupiterAuthenticationError,
 )
+from server.services.jupiter_crawler.crawl_limiter import JupiterCrawlLimitError
 from server.services.jupiter_crawler.models import JupiterStudentSubject
 from server.utils.enums.crawler_enums import CrawlerStatus
 from server.utils.must_be_int import must_be_int
-
 
 router = APIRouter(prefix="/users/schedules", tags=["UserSchedules"])
 
@@ -46,6 +49,8 @@ async def crawl_user_schedule(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=str(exc),
             ) from exc
+        except JupiterCrawlLimitError:
+            raise
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -150,6 +155,10 @@ async def crawl_user_schedule(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(exc),
         ) from exc
+    except JupiterCrawlLimitError as exc:
+        raise HTTPException(
+            status_code=exc.status_code, detail=str(exc), headers=exc.headers()
+        ) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -184,12 +193,9 @@ def update_user_schedule(
     user: UserDep,
     session: SessionDep,
 ) -> JSONResponse:
-    user_schedule = UserScheduleRepository.get_by_id(
-        id=user_schedule_id, session=session
+    user_schedule = _get_own_user_schedule(
+        user_schedule_id, user=user, session=session, verb="editar"
     )
-    if not user_schedule:
-        raise UserScheduleNotFoundError()
-
     schedules = ScheduleRepository.get_by_ids(ids=input.schedule_ids, session=session)
     updated = UserScheduleRepository.update_from_schedules(
         user_schedule=user_schedule, schedules=schedules, session=session
@@ -209,18 +215,9 @@ def delete_user_schedule(
     user: UserDep,
     session: SessionDep,
 ) -> JSONResponse:
-    user_schedule = UserScheduleRepository.get_by_id(
-        id=user_schedule_id, session=session
+    user_schedule = _get_own_user_schedule(
+        user_schedule_id, user=user, session=session, verb="excluir"
     )
-    if not user_schedule:
-        raise UserScheduleNotFoundError()
-
-    if user.id != user_schedule.user_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Você não tem permissão para excluir esta grade horária",
-        )
-
     UserScheduleRepository.delete(user_schedule, session=session)
     user.current_schedule = None
     session.add(user)
@@ -229,6 +226,24 @@ def delete_user_schedule(
         status_code=status.HTTP_200_OK,
         content={"message": "Grade horária excluída com sucesso!"},
     )
+
+
+def _get_own_user_schedule(
+    user_schedule_id: int, *, user: User, session: Session, verb: str
+) -> UserSchedule:
+    """The user schedule, if it belongs to `user`. A schedule is personal: only
+    its owner edits or deletes it, admins included."""
+    user_schedule = UserScheduleRepository.get_by_id(
+        id=user_schedule_id, session=session
+    )
+    if not user_schedule:
+        raise UserScheduleNotFoundError()
+    if user.id != user_schedule.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Você não tem permissão para {verb} esta grade horária",
+        )
+    return user_schedule
 
 
 class UserScheduleNotFoundError(HTTPException):

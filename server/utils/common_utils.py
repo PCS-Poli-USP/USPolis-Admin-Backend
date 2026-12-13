@@ -1,5 +1,5 @@
-from typing import Protocol, TypeVar
 from collections.abc import Iterable, Sequence
+from typing import Protocol, TypeVar
 
 
 class GenericTable(Protocol):

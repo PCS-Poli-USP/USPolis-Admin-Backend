@@ -26,6 +26,8 @@ class ApiAccessLogRepository:
         detail: str | None,
         request_body: str | None,
         session: Session,
+        api_key_id: int | None = None,
+        timestamp: datetime | None = None,
     ) -> ApiAccessLog:
         access_log = ApiAccessLog(
             security_level=security_level,
@@ -37,9 +39,14 @@ class ApiAccessLogRepository:
             response_time_ms=response_time_ms,
             tags=tags,
             user_id=user_id,
+            api_key_id=api_key_id,
             detail=detail[:500] if detail else None,
             request_body=request_body[:2000] if request_body else None,
         )
+        # Rows are written in batches (server/services/access_log_writer.py):
+        # the timestamp is when the response happened, not when it was saved.
+        if timestamp is not None:
+            access_log.timestamp = timestamp
         session.add(access_log)
         return access_log
 
@@ -80,9 +87,7 @@ class ApiAccessLogRepository:
         return Page.paginate(statement, pagination, session)
 
     @staticmethod
-    def get_summary(
-        *, since: datetime, session: Session
-    ) -> list[tuple[int, int]]:
+    def get_summary(*, since: datetime, session: Session) -> list[tuple[int, int]]:
         """Returns (status_code, count) pairs for rows created since `since`."""
         statement = (
             select(ApiAccessLog.status_code, func.count())

@@ -1,27 +1,27 @@
 from datetime import date
 from typing import cast
+
 from fastapi import HTTPException, status
 from sqlalchemy import ColumnElement, and_, or_, true
 from sqlalchemy.exc import NoResultFound
 from sqlmodel import Session, col, select
+
 from server.models.database.reservation_db_model import Reservation
 from server.models.database.schedule_db_model import Schedule
 from server.models.database.solicitation_db_model import (
     Solicitation,
 )
 from server.models.database.user_db_model import User
-from server.models.http.requests.exam_request_models import ExamUpdate
 from server.models.http.requests.event_request_models import EventUpdate
+from server.models.http.requests.exam_request_models import ExamUpdate
 from server.models.http.requests.meeting_request_models import MeetingUpdate
 from server.models.http.requests.solicitation_request_models import (
     SolicitationDeny,
     SolicitationRegister,
 )
-
 from server.models.page_models import Page, PaginationInput
 from server.repositories.building_repository import BuildingRepository
 from server.repositories.classroom_repository import ClassroomRepository
-
 from server.repositories.event_repository import EventRepository
 from server.repositories.exam_repository import ExamRepository
 from server.repositories.meeting_repository import MeetingRepository
@@ -32,9 +32,9 @@ from server.services.security.role_permission_evaluator import (
 )
 from server.utils.brazil_datetime import BrazilDatetime
 from server.utils.enums.actions_enums import ClassroomAction
-from server.utils.enums.resources_enums import Resource
 from server.utils.enums.reservation_status import ReservationStatus
 from server.utils.enums.reservation_type import ReservationType
+from server.utils.enums.resources_enums import Resource
 from server.utils.must_be_int import must_be_int
 
 
@@ -234,7 +234,7 @@ class SolicitationRepository:
         )  # pyright: ignore[reportCallIssue]
         session.add(solicitation)
         return solicitation
-    
+
     @staticmethod
     def update(
         id: int,
@@ -253,9 +253,7 @@ class SolicitationRepository:
             )
 
         if solicitation.get_status() != ReservationStatus.PENDING:
-            raise SolicitationAlreadyClosed(
-                "A solicitação não pode mais ser editada."
-            )
+            raise SolicitationAlreadyClosed("A solicitação não pode mais ser editada.")
 
         building = BuildingRepository.get_by_id(
             id=input.building_id,

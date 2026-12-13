@@ -22,6 +22,8 @@ env = Environment(loader=FileSystemLoader(TEMPLATE_DIR))
 # offline-friendly preview we copy the asset alongside the output and link to it
 # relatively instead.
 env.globals["logo_url"] = "assets/uspolis-logo-email.png"
+# Links to frontend pages use the production site, so they can be clicked.
+env.globals["frontend_url"] = "https://www.uspolis.com.br"
 
 SAMPLE_DATA: dict[str, tuple[str, dict[str, object]]] = {
     "solicitation-requested": (
@@ -115,6 +117,27 @@ SAMPLE_DATA: dict[str, tuple[str, dict[str, object]]] = {
             "user_email": "joao.pereira@usp.br",
             "title": "Sugestão de melhoria no calendário",
             "message": "Seria ótimo poder filtrar as reservas por prédio diretamente no calendário principal.",
+        },
+    ),
+    "mobile-comment": (
+        "/mobile/mobile-comment.html",
+        {
+            "comment": "O mapa de salas no app não mostra o prédio da Elétrica.",
+            "email": "ana.souza@usp.br",
+            "user_id": 42,
+            "user_name": "Ana Souza",
+        },
+    ),
+    "forum-post-reported": (
+        "/mobile/forum-post-reported.html",
+        {
+            "post_id": 1287,
+            "subject": "MAC0110",
+            "content": "Alguém tem as respostas da prova de amanhã?",
+            "created_at": "21/11/2026 às 22:14",
+            "author_name": "Carlos Lima",
+            "author_email": "carlos.lima@usp.br",
+            "report_count": 10,
         },
     ),
     "bug-report": (

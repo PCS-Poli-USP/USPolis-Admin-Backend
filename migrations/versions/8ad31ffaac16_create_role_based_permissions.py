@@ -8,9 +8,9 @@ Create Date: 2026-05-15 20:35:08.713046
 
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
 import sqlmodel
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
@@ -177,12 +177,12 @@ def upgrade() -> None:
     # creates these same two indexes, so a straight create would collide once
     # both branches are merged into one history.
     op.execute(
-        'CREATE INDEX IF NOT EXISTS ix_userabsence_schedule_id '
-        'ON userabsence (schedule_id)'
+        "CREATE INDEX IF NOT EXISTS ix_userabsence_schedule_id "
+        "ON userabsence (schedule_id)"
     )
     op.execute(
-        'CREATE INDEX IF NOT EXISTS ix_userabsence_user_schedule_id '
-        'ON userabsence (user_schedule_id)'
+        "CREATE INDEX IF NOT EXISTS ix_userabsence_user_schedule_id "
+        "ON userabsence (user_schedule_id)"
     )
     # ### end Alembic commands ###
 

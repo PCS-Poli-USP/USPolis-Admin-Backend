@@ -1,11 +1,10 @@
 import re
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 from httpx import AsyncClient
 
 from ..course_models import CourseOption
-
 
 BASE_URL = "https://uspdigital.usp.br/jupiterweb/jupCursoLista"
 
@@ -89,6 +88,8 @@ if __name__ == "__main__":
         crawler = JupiterCoursesOldCrawler(codcg=3, tipo="V")
         courses = await crawler.crawl()
 
-        print(json.dumps([c.model_dump() for c in courses], indent=4, ensure_ascii=False))
+        print(
+            json.dumps([c.model_dump() for c in courses], indent=4, ensure_ascii=False)
+        )
 
     asyncio.run(main())

@@ -358,13 +358,15 @@ class TestCrawlerUpdateMany:
         assert response.failed == ["MAT0111"]
         assert "não encontrada" in response.errors[0]
 
-    async def test_records_a_failure_when_class_counts_differ(
+    async def test_keeps_classes_missing_from_the_crawl(
         self, building: Building, session: Session
     ) -> None:
+        # Classes of previous offerings are never in the crawl: the update
+        # only touches the classes it matches by code, it doesn't fail.
         subject = SubjectModelFactory(
             building=building, session=session
         ).create_and_refresh(code="MAT0111")
-        ClassModelFactory(subject=subject, session=session).create_and_refresh()
+        old_class = ClassModelFactory(subject=subject, session=session).create_and_refresh()
 
         crawled = Subject(
             name=subject.name,
@@ -384,4 +386,7 @@ class TestCrawlerUpdateMany:
                 subject_codes=["MAT0111"], session=session
             )
 
-        assert response.failed == ["MAT0111"]
+        assert response.failed == []
+        assert response.sucess == ["MAT0111 - 0 turmas atualizadas"]
+        session.refresh(old_class)
+        assert old_class.subject_id == subject.id

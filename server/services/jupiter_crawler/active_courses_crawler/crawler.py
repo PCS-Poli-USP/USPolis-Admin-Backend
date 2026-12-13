@@ -1,12 +1,10 @@
 import re
-from typing import Optional
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 from httpx import AsyncClient
 
 from server.services.jupiter_crawler.course_models import CourseOption
-
 
 BASE_URL = "https://uspdigital.usp.br/jupiterweb/jupCursoLista"
 
@@ -46,7 +44,7 @@ class JupiterCoursesCrawler:
             if codcur is None or codhab is None:
                 continue
 
-            course_name: Optional[str] = None
+            course_name: str | None = None
             row = a.find_parent("tr")
 
             if row:

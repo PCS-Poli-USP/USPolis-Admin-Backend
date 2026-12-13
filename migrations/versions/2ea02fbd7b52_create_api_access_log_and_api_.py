@@ -8,11 +8,10 @@ Create Date: 2026-08-25 00:25:19.513063
 
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 import sqlmodel
-
+from alembic import op
+from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = "2ea02fbd7b52"
@@ -58,7 +57,10 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
-        op.f("ix_apiaccesslog_status_code"), "apiaccesslog", ["status_code"], unique=False
+        op.f("ix_apiaccesslog_status_code"),
+        "apiaccesslog",
+        ["status_code"],
+        unique=False,
     )
     op.create_index(
         op.f("ix_apiaccesslog_timestamp"), "apiaccesslog", ["timestamp"], unique=False
@@ -73,9 +75,7 @@ def upgrade() -> None:
         ),
         sa.Column(
             "status",
-            sa.Enum(
-                "OPEN", "INVESTIGATING", "RESOLVED", name="incidentreportstatus"
-            ),
+            sa.Enum("OPEN", "INVESTIGATING", "RESOLVED", name="incidentreportstatus"),
             nullable=False,
         ),
         sa.Column("description", sa.Text(), nullable=False),
@@ -86,7 +86,10 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
-        op.f("ix_apiincidentreport_status"), "apiincidentreport", ["status"], unique=False
+        op.f("ix_apiincidentreport_status"),
+        "apiincidentreport",
+        ["status"],
+        unique=False,
     )
     # ### end Alembic commands ###
 

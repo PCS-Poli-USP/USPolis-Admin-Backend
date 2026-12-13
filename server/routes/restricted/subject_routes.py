@@ -41,9 +41,9 @@ async def crawl_subjects(
 
 @router.patch("/crawl")
 async def update_crawl_subjects(
-    input: UpdateCrawlSubject,
-    repository: SubjectRepositoryDep,
+    input: UpdateCrawlSubject, repository: SubjectRepositoryDep
 ) -> SubjectCrawlResponse:
+    """Re-crawl subjects (UPDATE on each subject's building)"""
     return await repository.crawler_update_many(input)
 
 

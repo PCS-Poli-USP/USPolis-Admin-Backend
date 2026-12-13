@@ -1,25 +1,28 @@
-from collections.abc import Generator
 import os
-from unittest.mock import MagicMock
+import sys
+from collections.abc import Callable, Generator
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
+import pytest
 from alembic import command
 from alembic.config import Config
-from pathlib import Path
-
 from fastapi import Request
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlmodel import Session, select
-from server.config import CONFIG
 
+from server.app import app
+from server.config import CONFIG
 
 # Import this to initialize the database
 from server.db import (
     engine as db_engine,  # noqa: F401
+)
+from server.db import (
     get_db,  # noqa: F401
 )
-from server.app import app
 from server.deps.authenticate import authenticate, google_token_authenticate
 from server.deps.session_dep import SessionDep
 from server.models.database.building_db_model import Building
@@ -37,6 +40,7 @@ from server.repositories.occurrence_repository import OccurrenceRepository
 from server.repositories.user_repository import UserRepository
 from server.services.auth.auth_user_info import AuthUserInfo
 from server.utils.enums.resources_enums import Resource
+from tests.factories.base.base_factory import shared_faker
 from tests.factories.model.building_model_factory import BuildingModelFactory
 from tests.factories.model.class_model_factory import ClassModelFactory
 from tests.factories.model.classroom_model_factory import ClassroomModelFactory
@@ -44,17 +48,87 @@ from tests.factories.model.event_model_factory import EventModelFactory
 from tests.factories.model.exam_model_factory import ExamModelFactory
 from tests.factories.model.group_model_factory import GroupModelFactory
 from tests.factories.model.meeting_model_factory import MeetingModelFactory
-from tests.factories.base.base_factory import shared_faker
 from tests.factories.model.role_model_factory import RoleModelFactory
 from tests.factories.model.subject_model_factory import SubjectModelFactory
 from tests.factories.model.user_model_factory import UserModelFactory
 
-from tests.factories.base.base_factory import shared_faker
-
 CONFIG.testing = True
+# Tests must never send real email. The .env.dev in use may hold real SMTP
+# credentials, so point them nowhere (".invalid" never resolves) and, below,
+# replace the SMTP client for the whole session.
+CONFIG.mail_host = "smtp.uspolis-tests.invalid"
+CONFIG.mail_password = ""
+# Fixed so API key hashes don't depend on whoever runs the suite.
+CONFIG.api_key_secret = "test-only-api-key-secret-0123456789abcdef"
 
 test_db_url = f"{CONFIG.test_db_uri}/{CONFIG.test_db_database}"
 engine = create_engine(test_db_url)
+
+
+# Every real email send a test attempted (see block_real_email).
+_email_attempts: list[tuple[object, ...]] = []
+
+
+class _EmailBlocked(RuntimeError):
+    pass
+
+
+def _blocked_sender(channel: str) -> Callable[..., None]:
+    def blocked(*args: object, **kwargs: object) -> None:
+        _email_attempts.append((channel, *args))
+        raise _EmailBlocked(
+            f"Tests must not send email ({channel}): mock the sender, e.g. "
+            "'server.services.email.email_service.EmailService.send_email' or "
+            "the route module's gmail_send_message."
+        )
+
+    return blocked
+
+
+@pytest.fixture(scope="session", autouse=True)
+def block_real_email() -> Generator[None, None, None]:
+    """Block both ways the server sends email, for the whole session (not per
+    test: emails go out from background tasks that can outlive their test):
+
+    - SMTP (EmailService): replace SMTP_SSL;
+    - the Gmail API (mobile comments, forum reports): replace gmail_login and
+      gmail_send_message everywhere they were imported by name, since routes
+      bind them at import time. gmail_login would also start an interactive
+      browser OAuth flow when there is no token.json.
+    """
+    from server.services import gmail_service
+
+    with ExitStack() as stack:
+        stack.enter_context(
+            patch(
+                "server.services.email.email_service.SMTP_SSL",
+                _blocked_sender("SMTP"),
+            )
+        )
+        for name in ("gmail_login", "gmail_send_message"):
+            original = getattr(gmail_service, name)
+            for module in list(sys.modules.values()):
+                if (
+                    module is not None
+                    and module.__name__.startswith("server.")
+                    and getattr(module, name, None) is original
+                ):
+                    stack.enter_context(
+                        patch.object(module, name, _blocked_sender(f"Gmail {name}"))
+                    )
+        yield
+
+
+@pytest.fixture(autouse=True)
+def fail_on_email_attempt() -> Generator[None, None, None]:
+    """Fail the test that tried to send email (the senders swallow errors in
+    background tasks, so it would otherwise pass silently). Tests that exercise
+    a sender patch it themselves, which wins over this guard."""
+    _email_attempts.clear()
+    yield
+    attempts = list(_email_attempts)
+    _email_attempts.clear()
+    assert not attempts, f"Test tried to send real email: {attempts}"
 
 
 def run_alembic_migrations() -> None:
@@ -300,7 +374,9 @@ def class_fixture(subject: Subject, session: Session) -> Class:
 
 
 @pytest.fixture(name="meeting")
-def meeting_fixture(admin_user: User, classroom: Classroom, session: Session) -> Meeting:
+def meeting_fixture(
+    admin_user: User, classroom: Classroom, session: Session
+) -> Meeting:
     """Fixture to create a standard meeting."""
     return MeetingModelFactory(
         classroom=classroom, creator=admin_user, session=session

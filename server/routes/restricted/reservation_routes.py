@@ -1,4 +1,5 @@
 import asyncio
+
 from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
 
@@ -15,16 +16,15 @@ from server.models.http.responses.reservation_response_models import (
     ReservationFullResponse,
     ReservationResponse,
 )
+from server.repositories.reservation_repository import ReservationRepository
+from server.routes.restricted.event_routes import router as EventRouter
+from server.routes.restricted.exam_routes import router as ExamRouter
+from server.routes.restricted.meeting_routes import router as MeetingRouter
 from server.services.email.email_service import EmailService
 from server.services.security.reservation_permission_checker import (
     ReservationPermissionChecker,
 )
-from server.repositories.reservation_repository import ReservationRepository
 from server.utils.enums.actions_enums import ClassroomAction
-
-from server.routes.restricted.exam_routes import router as ExamRouter
-from server.routes.restricted.event_routes import router as EventRouter
-from server.routes.restricted.meeting_routes import router as MeetingRouter
 
 embed = Body(..., embed=True)
 
@@ -34,6 +34,7 @@ router.include_router(ExamRouter)
 router.include_router(EventRouter)
 router.include_router(MeetingRouter)
 
+
 @router.get("/{reservation_id}/full", response_model=ReservationFullResponse)
 def get_reservation_full(
     reservation_id: int,
@@ -42,6 +43,7 @@ def get_reservation_full(
     reservation = repository.get_by_id(id=reservation_id)
     return ReservationFullResponse.from_reservation(reservation)
 
+
 @router.get("/{reservation_id}", response_model=ReservationResponse)
 def get_reservation(
     reservation_id: int,
@@ -49,6 +51,7 @@ def get_reservation(
 ) -> ReservationResponse:
     reservation = repository.get_by_id(id=reservation_id)
     return ReservationResponse.from_reservation(reservation)
+
 
 @router.patch("/{reservation_id}/edit-occurrences")
 def update_reservation_occurrences(
@@ -68,12 +71,16 @@ def update_reservation_occurrences(
     session.commit()
     return ReservationFullResponse.from_reservation(reservation)
 
+
 @router.delete("/{reservation_id}")
 async def delete_reservation(
     reservation_id: int, repository: ReservationRepositoryDep
 ) -> JSONResponse:
     """Delete a Reservation by ID"""
-    reservation = repository.get_by_id(id=reservation_id)
+    # Deleting takes RESERVE, not READ: fetch it with the same action.
+    reservation = repository.get_by_id(
+        id=reservation_id, action=ClassroomAction.RESERVE
+    )
     repository.delete(id=reservation_id)
 
     if reservation.solicitation:

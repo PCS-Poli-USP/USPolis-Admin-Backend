@@ -1,13 +1,13 @@
+import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-import pytest
 from sqlmodel import Session
 
 from server.models.database.building_db_model import Building
 from server.models.database.calendar_db_model import Calendar
 from server.models.database.class_db_model import Class
-from server.models.database.subject_db_model import Subject
 from server.models.database.group_db_model import Group
+from server.models.database.subject_db_model import Subject
 from server.models.database.user_db_model import User
 from server.services.janus_crawler.crawler import JanusCrawler
 from server.services.jupiter_crawler.crawler import JupiterCrawler
@@ -112,11 +112,11 @@ def test_create_subject_with_used_code(
 def test_create_subject_with_code_used_on_other_building(
     building: Building,
     group: Group,
-    user: User,
+    admin_user: User,
     session: Session,
     restricted_client: TestClient,
 ) -> None:
-    other_building = BuildingModelFactory(user, session).create_and_refresh()
+    other_building = BuildingModelFactory(admin_user, session).create_and_refresh()
     existing = SubjectModelFactory(
         building=other_building, session=session
     ).create_and_refresh()
@@ -139,11 +139,11 @@ def test_create_subject_with_code_used_on_other_building(
 def test_add_subject_buildings_with_restricted_user(
     building: Building,
     group: Group,
-    user: User,
+    admin_user: User,
     session: Session,
     restricted_client: TestClient,
 ) -> None:
-    other_building = BuildingModelFactory(user, session).create_and_refresh()
+    other_building = BuildingModelFactory(admin_user, session).create_and_refresh()
     existing = SubjectModelFactory(
         building=other_building, session=session
     ).create_and_refresh()
@@ -178,11 +178,11 @@ def test_add_subject_buildings_already_linked_is_noop(
 def test_add_subject_buildings_to_building_without_access(
     subject: Subject,
     group: Group,
-    user: User,
+    admin_user: User,
     session: Session,
     restricted_client: TestClient,
 ) -> None:
-    other_building = BuildingModelFactory(user, session).create_and_refresh()
+    other_building = BuildingModelFactory(admin_user, session).create_and_refresh()
 
     response = restricted_client.post(
         f"{URL_PREFIX}/{subject.id}/buildings",
@@ -304,11 +304,11 @@ def test_update_subject_with_used_code(
 def test_update_subject_adding_building_without_access(
     building: Building,
     group: Group,
-    user: User,
+    admin_user: User,
     session: Session,
     restricted_client: TestClient,
 ) -> None:
-    other_building = BuildingModelFactory(user, session).create_and_refresh()
+    other_building = BuildingModelFactory(admin_user, session).create_and_refresh()
     subject = SubjectModelFactory(
         building=building, session=session
     ).create_and_refresh()
@@ -330,11 +330,11 @@ def test_update_subject_adding_building_without_access(
 def test_update_shared_subject_removing_building_without_access(
     building: Building,
     group: Group,
-    user: User,
+    admin_user: User,
     session: Session,
     restricted_client: TestClient,
 ) -> None:
-    other_building = BuildingModelFactory(user, session).create_and_refresh()
+    other_building = BuildingModelFactory(admin_user, session).create_and_refresh()
     subject = SubjectModelFactory(
         building=building, session=session
     ).create_and_refresh(buildings=[building, other_building])
@@ -354,11 +354,11 @@ def test_update_shared_subject_removing_building_without_access(
 def test_update_shared_subject_keeping_other_buildings(
     building: Building,
     group: Group,
-    user: User,
+    admin_user: User,
     session: Session,
     restricted_client: TestClient,
 ) -> None:
-    other_building = BuildingModelFactory(user, session).create_and_refresh()
+    other_building = BuildingModelFactory(admin_user, session).create_and_refresh()
     subject = SubjectModelFactory(
         building=building, session=session
     ).create_and_refresh(buildings=[building, other_building])
@@ -565,12 +565,12 @@ def test_crawl_subject_only_creates_subject_without_classes(
 def test_crawl_subject_only_adds_existing_subject_to_building(
     building: Building,
     group: Group,
-    user: User,
+    admin_user: User,
     session: Session,
     restricted_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    other_building = BuildingModelFactory(user, session).create_and_refresh()
+    other_building = BuildingModelFactory(admin_user, session).create_and_refresh()
     existing = SubjectModelFactory(
         building=other_building, session=session
     ).create_and_refresh()
@@ -658,12 +658,12 @@ def test_update_crawl_matches_only_current_offering_classes(
 
 def test_update_crawl_subject_from_building_without_access(
     group: Group,
-    user: User,
+    admin_user: User,
     session: Session,
     restricted_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    other_building = BuildingModelFactory(user, session).create_and_refresh()
+    other_building = BuildingModelFactory(admin_user, session).create_and_refresh()
     other = SubjectModelFactory(
         building=other_building, session=session
     ).create_and_refresh()
@@ -684,12 +684,12 @@ def test_update_crawl_subject_from_building_without_access(
 def test_update_crawl_with_one_subject_without_access_updates_none(
     subject: Subject,
     group: Group,
-    user: User,
+    admin_user: User,
     session: Session,
     restricted_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    other_building = BuildingModelFactory(user, session).create_and_refresh()
+    other_building = BuildingModelFactory(admin_user, session).create_and_refresh()
     other = SubjectModelFactory(
         building=other_building, session=session
     ).create_and_refresh()
@@ -707,12 +707,12 @@ def test_update_crawl_with_one_subject_without_access_updates_none(
 def test_update_crawl_shared_subject_with_restricted_user(
     building: Building,
     group: Group,
-    user: User,
+    admin_user: User,
     session: Session,
     restricted_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    other_building = BuildingModelFactory(user, session).create_and_refresh()
+    other_building = BuildingModelFactory(admin_user, session).create_and_refresh()
     shared = SubjectModelFactory(
         building=other_building, session=session
     ).create_and_refresh(buildings=[other_building, building])
@@ -730,12 +730,12 @@ def test_update_crawl_shared_subject_with_restricted_user(
 
 def test_update_crawl_with_admin_user(
     group: Group,
-    user: User,
+    admin_user: User,
     session: Session,
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    other_building = BuildingModelFactory(user, session).create_and_refresh()
+    other_building = BuildingModelFactory(admin_user, session).create_and_refresh()
     other = SubjectModelFactory(
         building=other_building, session=session
     ).create_and_refresh()

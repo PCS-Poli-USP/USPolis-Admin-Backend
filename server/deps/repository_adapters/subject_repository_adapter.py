@@ -2,8 +2,9 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
+
+from server.deps.access_scope_dep import AccessScopeDep
 from server.deps.authenticate import UserDep
-from server.deps.owned_building_ids import OwnedBuildingIdsDep
 from server.deps.permission_index_dep import PermissionIndexDep
 from server.deps.session_dep import SessionDep
 from server.models.database.subject_db_model import Subject
@@ -30,12 +31,12 @@ from server.utils.must_be_int import must_be_int
 class SubjectRepositoryAdapter:
     def __init__(
         self,
-        owned_building_ids: OwnedBuildingIdsDep,
+        scope: AccessScopeDep,
         session: SessionDep,
         user: UserDep,
         permission_index: PermissionIndexDep,
     ):
-        self.owned_building_ids = owned_building_ids
+        self.scope = scope
         self.session = session
         self.user = user
         self.checker = SubjectPermissionChecker(
@@ -54,7 +55,7 @@ class SubjectRepositoryAdapter:
 
     def get_all(self) -> list[Subject]:
         return SubjectRepository.get_all_on_buildings(
-            building_ids=self.owned_building_ids, session=self.session
+            building_ids=self.scope.readable_building_ids(), session=self.session
         )
 
     def get_by_code(self, code: str) -> Subject:

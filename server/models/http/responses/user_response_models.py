@@ -143,6 +143,9 @@ class UserResponse(UseCoreResponse):
     groups: list["UserGroupResponse"]
     curriculum: CurriculumResponse | None = None
     current_schedule_id: int | None = None
+    # Lets the frontend apply the same restricted-tier gate as the backend
+    # (a group or a role, see restricted_authenticate).
+    role_ids: list[int] = []
 
     @classmethod
     def from_user(cls, user: User) -> "UserResponse":
@@ -163,8 +166,25 @@ class UserResponse(UseCoreResponse):
             if user.curriculum
             else None,
             current_schedule_id=user.current_schedule_id,
+            role_ids=[must_be_int(role.id) for role in user.roles],
         )
 
     @classmethod
     def from_user_list(cls, users: list[User]) -> list["UserResponse"]:
+        return [cls.from_user(user) for user in users]
+
+
+class UserBuildingMemberResponse(BaseModel):
+    """A user of a building, as other users of the building see them."""
+
+    id: int
+    name: str
+    email: str
+
+    @classmethod
+    def from_user(cls, user: User) -> "UserBuildingMemberResponse":
+        return cls(id=must_be_int(user.id), name=user.name, email=user.email)
+
+    @classmethod
+    def from_user_list(cls, users: list[User]) -> list["UserBuildingMemberResponse"]:
         return [cls.from_user(user) for user in users]

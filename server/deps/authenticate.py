@@ -1,5 +1,4 @@
 import secrets
-
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, status
@@ -19,6 +18,15 @@ from server.services.auth.auth_user_info import AuthUserInfo
 from server.services.auth.authentication_client import (
     AuthenticationClient,
 )
+from server.services.security.csrf import (
+    UntrustedOriginForCookie,
+    is_trusted_cookie_request,
+)
+from server.services.security.role_permission_evaluator import (
+    build_permission_index,
+)
+from server.utils.enums.actions_enums import BuildingAction
+from server.utils.enums.resources_enums import Resource
 
 security = HTTPBearer(auto_error=False)
 
@@ -27,7 +35,13 @@ security = HTTPBearer(auto_error=False)
 
 
 def health_token_authenticate(x_api_key: str = Header(...)) -> None:
-    if not secrets.compare_digest(x_api_key, CONFIG.health_api_key):
+    # An unset HEALTH_API_KEY must not turn an empty header into a match
+    # (compare_digest("", "") is True): with no key configured, nobody gets in.
+    if (
+        not CONFIG.health_api_key
+        or not x_api_key
+        or not secrets.compare_digest(x_api_key, CONFIG.health_api_key)
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid API Key",
@@ -53,7 +67,7 @@ def public_token_authenticate(
         try:
             user_info = AuthenticationClient.get_user_info(access_token)
             request.state.user_info = user_info
-        except Exception:
+        except HTTPException:
             pass
 
 
@@ -63,9 +77,9 @@ def token_authenticate(
     session: SessionDep,
 ) -> User:
     user = UserRepository.get_from_auth(user_info=user_info, session=session)
-    if not user.picture_url:
-        user.picture_url = user_info.picture
-        session.add(user)
+    if UserRepository.sync_picture(
+        user=user, picture=user_info.picture, session=session
+    ):
         session.commit()
 
     request.state.current_user = user
@@ -75,11 +89,12 @@ def token_authenticate(
 
 # -- cookie authentications :
 def public_authenticate_from_cookie(request: Request, session: SessionDep) -> None:
-    session_id = request.cookies.get("session")
-    if session_id:
+    session_token = request.cookies.get("session")
+    # A cross-origin state-changing request is served anonymously.
+    if session_token and is_trusted_cookie_request(request):
         try:
-            user_session = UserSessionRepository.get_session_by_id(
-                id=session_id, session=session
+            user_session = UserSessionRepository.get_by_token(
+                token=session_token, session=session
             )
             if not user_session.is_expired():
                 request.state.current_user = user_session.user
@@ -88,17 +103,25 @@ def public_authenticate_from_cookie(request: Request, session: SessionDep) -> No
 
 
 def authenticate_from_cookie(request: Request, session: SessionDep) -> User:
-    session_id = request.cookies.get("session")
-    if not session_id:
+    session_token = request.cookies.get("session")
+    if not session_token:
         raise InvalidSessionCookie()
+    if not is_trusted_cookie_request(request):
+        raise UntrustedOriginForCookie()
     try:
-        user_session = UserSessionRepository.get_session_by_id(
-            id=session_id, session=session
+        user_session = UserSessionRepository.get_by_token(
+            token=session_token, session=session
         )
     except UserSessionNotFound:
         raise InvalidSessionCookie()
     if user_session.is_expired():
         raise InvalidSessionCookie()
+    # The cookie is the only credential the frontend uses: using it is what
+    # keeps the session alive (see docs/SESSION_MANAGEMENT.md).
+    if UserSessionRepository.slide_on_use(user_session=user_session, session=session):
+        session.commit()
+    # Same as token_authenticate: lets the access log attribute the request.
+    request.state.current_user = user_session.user
     return user_session.user
 
 
@@ -136,10 +159,15 @@ def authenticate(
 def restricted_authenticate(
     user: Annotated[User, Depends(authenticate)],
 ) -> User:
-    """Authenticate the user and check if they have restricted access."""
+    """Authenticate the user and check if they have restricted access.
+
+    Access comes from either permission model: belonging to a group or having
+    a role (see docs/PERMISSIONS.md). What each user can do inside the tier is
+    still decided per object by the permission checkers.
+    """
     if user.is_admin:
         return user
-    if not user.groups:
+    if not user.groups and not user.roles:
         raise RestrictedAccessRequired()
     return user
 
@@ -160,10 +188,21 @@ def building_authenticate(
     session: SessionDep,
     building_id: Annotated[int, Header()],
 ) -> Building:
+    """The building of the `building-id` header, if the user can create
+    subjects in it (BuildingAction.CREATE, as SubjectRepositoryAdapter.create):
+    an admin, a role granting it, or a legacy group of the building.
+
+    Only the subject crawl (POST /subjects/crawl) uses it."""
     building = BuildingRepository.get_by_id(id=building_id, session=session)
     if user.is_admin:
         return building
-    if user.buildings is None or building not in user.buildings:
+    in_a_group = user.buildings is not None and building in user.buildings
+    granted_by_a_role = build_permission_index(user).has_permission(
+        resource=Resource.BUILDING,
+        action=BuildingAction.CREATE,
+        resource_id=building.id,
+    )
+    if not in_a_group and not granted_by_a_role:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             f"Usuário não tem permissão para acessar o prédio {building.name}",
@@ -200,7 +239,7 @@ class RestrictedAccessRequired(HTTPException):
     def __init__(self) -> None:
         super().__init__(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Usuário deve ter acesso restrito a algum grupo",
+            detail="Usuário deve pertencer a algum grupo ou ter algum papel",
         )
 
 

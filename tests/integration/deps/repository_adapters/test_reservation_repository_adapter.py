@@ -2,7 +2,6 @@ import pytest
 from sqlmodel import Session
 
 from server.deps.interval_dep import QueryInterval
-from server.deps.owned_building_ids import owned_building_ids
 from server.deps.repository_adapters.reservation_repository_adapter import (
     ReservationRespositoryAdapter,
 )
@@ -20,20 +19,23 @@ from server.utils.must_be_int import must_be_int
 from tests.factories.request.reservation_request_factory import (
     ReservationRequestFactory,
 )
+from tests.utils.access_scope_test_utils import access_scope_for
 from tests.utils.permission_test_utils import RolePermissionTestHelper
 
 
 def _adapter(*, user: User, session: Session) -> ReservationRespositoryAdapter:
     return ReservationRespositoryAdapter(
-        owned_building_ids=owned_building_ids(user=user, session=session),
         session=session,
         user=user,
         interval=QueryInterval(),
         permission_index=build_permission_index(user),
+        scope=access_scope_for(user, session),
     )
 
 
-def _with_classroom(meeting: Meeting, classroom: Classroom, session: Session) -> Reservation:
+def _with_classroom(
+    meeting: Meeting, classroom: Classroom, session: Session
+) -> Reservation:
     # MeetingModelFactory/ReservationModelFactory never actually wire the
     # classroom they're given onto the created schedule, so the fixture
     # reservation has no classroom until wired explicitly here.

@@ -1,30 +1,29 @@
+import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-
-import pytest
 from sqlmodel import Session
 
-from server.models.database.user_db_model import User
 from server.models.database.building_db_model import Building
+from server.models.database.class_db_model import Class
 from server.models.database.classroom_db_model import Classroom
 from server.models.database.group_db_model import Group
-from server.models.database.class_db_model import Class
-
+from server.models.database.user_db_model import User
 from server.repositories.classroom_repository import (
     ClassroomNotFound,
     ClassroomRepository,
 )
 from server.repositories.group_repository import GroupRepository
 from server.repositories.occurrence_repository import OccurrenceRepository
+from server.utils.enums.actions_enums import ClassroomAction
 from server.utils.must_be_int import must_be_int
 from tests.factories.model.building_model_factory import BuildingModelFactory
 from tests.factories.model.classroom_model_factory import ClassroomModelFactory
 from tests.factories.model.group_model_factory import GroupModelFactory
 from tests.factories.request.classroom_request_factory import ClassroomRequestFactory
+from tests.utils.permission_test_utils import RolePermissionTestHelper
 from tests.utils.validators.classroom.classroom_response_validator import (
     ClassroomResponseAsserts,
 )
-
 
 URL_PREFIX = "/classrooms"
 
@@ -78,6 +77,52 @@ def test_get_classroom_by_id_with_common_user(
     assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
+def test_get_classroom_by_id_with_role_only_user(
+    classroom: Classroom,
+    common_user: User,
+    admin_user: User,
+    session: Session,
+    common_client: TestClient,
+) -> None:
+    """A role grants restricted access on its own, without any group."""
+    RolePermissionTestHelper.grant_classroom_permission(
+        user=common_user,
+        resource_id=must_be_int(classroom.id),
+        actions=[ClassroomAction.READ],
+        granted_by=admin_user,
+        session=session,
+    )
+    assert not common_user.groups
+
+    response = common_client.get(f"{URL_PREFIX}/{classroom.id}")
+    assert response.status_code == status.HTTP_200_OK
+    ClassroomResponseAsserts.assert_get_classroom_response(response, classroom)
+
+
+def test_get_classroom_by_id_with_role_for_another_classroom(
+    classroom: Classroom,
+    building: Building,
+    common_user: User,
+    admin_user: User,
+    session: Session,
+    common_client: TestClient,
+) -> None:
+    """Passing the tier gate with a role does not open classrooms the role does not cover."""
+    other = ClassroomModelFactory(
+        creator=admin_user, building=building, session=session
+    ).create_and_refresh()
+    RolePermissionTestHelper.grant_classroom_permission(
+        user=common_user,
+        resource_id=must_be_int(other.id),
+        actions=[ClassroomAction.READ],
+        granted_by=admin_user,
+        session=session,
+    )
+
+    response = common_client.get(f"{URL_PREFIX}/{classroom.id}")
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
 def test_get_classroom_by_id_with_public_user(
     classroom: Classroom, public_client: TestClient
 ) -> None:
@@ -93,7 +138,10 @@ def test_get_classroom_full_with_admin_user(
     session: Session,
 ) -> None:
     OccurrenceRepository.allocate_schedule(
-        user=admin_user, classroom=classroom, schedule=class_.schedules[0], session=session
+        user=admin_user,
+        classroom=classroom,
+        schedule=class_.schedules[0],
+        session=session,
     )
     response = client.get(f"{URL_PREFIX}/full/{classroom.id}")
     assert response.status_code == status.HTTP_200_OK
@@ -199,9 +247,9 @@ def test_create_classroom_with_group_in_other_building(
     session: Session,
     restricted_client: TestClient,
 ) -> None:
-    building_B = BuildingModelFactory(creator=admin_user, session=session).create_and_refresh(
-        users=[restricted_user]
-    )
+    building_B = BuildingModelFactory(
+        creator=admin_user, session=session
+    ).create_and_refresh(users=[restricted_user])
     outsider_group = GroupModelFactory(
         building=building_B, session=session
     ).create_and_refresh(users=[restricted_user])
@@ -220,9 +268,9 @@ def test_create_classroom_with_user_in_other_building(
     session: Session,
     restricted_client: TestClient,
 ) -> None:
-    building_B = BuildingModelFactory(creator=admin_user, session=session).create_and_refresh(
-        users=[restricted_user]
-    )
+    building_B = BuildingModelFactory(
+        creator=admin_user, session=session
+    ).create_and_refresh(users=[restricted_user])
     restricted_user.buildings = [building_B]
     session.add(restricted_user)
     session.commit()
@@ -342,9 +390,9 @@ def test_update_classroom_with_user_in_other_building(
     session: Session,
     restricted_client: TestClient,
 ) -> None:
-    building_B = BuildingModelFactory(creator=admin_user, session=session).create_and_refresh(
-        users=[restricted_user]
-    )
+    building_B = BuildingModelFactory(
+        creator=admin_user, session=session
+    ).create_and_refresh(users=[restricted_user])
     restricted_user.buildings = [building_B]
     group.users = []
     session.add_all([group, restricted_user])

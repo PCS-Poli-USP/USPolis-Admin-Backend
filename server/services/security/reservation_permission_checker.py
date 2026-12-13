@@ -1,4 +1,5 @@
 from sqlmodel import Session
+
 from server.models.database.reservation_db_model import Reservation
 from server.models.database.user_db_model import User
 from server.repositories.reservation_repository import ReservationRepository
@@ -14,9 +15,7 @@ from server.utils.enums.actions_enums import ClassroomAction
 
 
 class ReservationPermissionChecker(PermissionChecker[Reservation]):
-    def __init__(
-        self, user: User, session: Session, permission_index: PermissionIndex
-    ):
+    def __init__(self, user: User, session: Session, permission_index: PermissionIndex):
         super().__init__(user=user, session=session)
         self.classroom_checker = ClassroomPermissionChecker(
             user=user, session=session, permission_index=permission_index
