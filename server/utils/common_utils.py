@@ -1,5 +1,5 @@
 from typing import Protocol, TypeVar
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 
 class GenericTable(Protocol):
@@ -29,3 +29,16 @@ def compare_SQLModel_vectors_by_objects(vec1: Sequence[T], vec2: Sequence[T]) ->
             return False
 
     return True
+
+
+def clean_strings(values: Iterable[str]) -> list[str]:
+    """Strips each value and drops empty ones and repeated ones, keeping the
+    original order. Used on lists of text that come from outside, like the
+    professors crawled from Jupiter/Janus and the subject codes typed by users.
+    """
+    result: list[str] = []
+    for value in values:
+        stripped = value.strip()
+        if stripped and stripped not in result:
+            result.append(stripped)
+    return result

@@ -4,6 +4,7 @@ from sqlmodel import Session, col, select
 
 from server.deps.authenticate import BuildingDep
 from server.deps.interval_dep import QueryInterval
+from server.models.database.calendar_db_model import Calendar
 from server.models.database.class_db_model import Class
 from server.models.database.subject_building_link import SubjectBuildingLink
 from server.models.database.subject_db_model import Subject
@@ -16,6 +17,7 @@ from server.repositories.building_repository import BuildingRepository
 from server.repositories.calendar_repository import CalendarRepository
 from server.services.janus_crawler.crawler import JanusCrawler
 from server.services.jupiter_crawler.crawler import JupiterCrawler
+from server.utils.common_utils import clean_strings
 from server.utils.enums.crawler_enums import CrawlerType
 from server.utils.enums.subject_type import SubjectType
 from server.utils.must_be_int import must_be_int
@@ -134,20 +136,19 @@ class SubjectRepository:
         old.work_credit = new.work_credit
 
     @staticmethod
-    def __update_crawled_subject_class_data(
-        old: Subject, crawled: Subject, session: Session
-    ) -> None:
-        for i in range(len(old.classes)):
-            SubjectRepository.__update_crawled_class_core_data(
-                old.classes[i], crawled.classes[i], session
-            )
-
-    @staticmethod
-    def update_crawled_subject_data(
-        old: Subject, crawled: Subject, session: Session
-    ) -> None:
-        SubjectRepository.__update_crawled_subject_core_data(old, crawled, session)
-        SubjectRepository.__update_crawled_subject_class_data(old, crawled, session)
+    async def __crawl_subject(
+        subject_code: str, type: CrawlerType, calendars: list[Calendar] = []
+    ) -> Subject:
+        if type == CrawlerType.JANUS:
+            subject = await JanusCrawler.crawl_subject_static(subject_code, calendars)
+        else:
+            subject = await JupiterCrawler.crawl_subject_static(subject_code, calendars)
+        # Jupiter/Janus pages may have blank cells (e.g. a schedule without a
+        # professor): never save empty or untrimmed names.
+        subject.professors = clean_strings(subject.professors)
+        for class_ in subject.classes:
+            class_.professors = clean_strings(class_.professors)
+        return subject
 
     @staticmethod
     async def crawler_create_many(
@@ -156,8 +157,22 @@ class SubjectRepository:
         session: Session,
         building: BuildingDep,
         type: CrawlerType,
+        include_classes: bool = True,
     ) -> SubjectCrawlResponse:
-        calendars = CalendarRepository.get_by_ids(ids=calendar_ids, session=session)
+        """Crawl subjects from Jupiter/Janus and save them on the building.
+
+        With include_classes=False only the subject itself is created/updated
+        and linked to the building; its classes are left untouched.
+
+        Class codes carry the year/semester (e.g. 2027101), so the counts in
+        the result only consider the classes returned by this crawl, not every
+        class the subject has from previous offerings.
+        """
+        calendars = (
+            CalendarRepository.get_by_ids(ids=calendar_ids, session=session)
+            if include_classes
+            else []
+        )
         errors: list[str] = []
         sucess: list[str] = []
         failed: list[str] = []
@@ -168,15 +183,9 @@ class SubjectRepository:
                 old = None
 
             try:
-                if type == CrawlerType.JUPITER:
-                    subject = await JupiterCrawler.crawl_subject_static(
-                        subject_code, calendars
-                    )
-                else:
-                    subject = await JanusCrawler.crawl_subject_static(
-                        subject_code, calendars
-                    )
-
+                subject = await SubjectRepository.__crawl_subject(
+                    subject_code, type, calendars
+                )
             except Exception as e:  # noqa: E722
                 print(e)
                 errors.append(
@@ -185,54 +194,42 @@ class SubjectRepository:
                 failed.append(subject_code)
                 continue
 
-            new_classes_set = set()
-            old_set = set()
-            has_add_to_building = False
+            crawled_codes = set([class_.code for class_ in subject.classes])
+            new_codes: set[str] = set()
+            existing_codes: set[str] = set()
+            added_to_building = False
             if old is not None:
-                old_set = set([class_.code for class_ in old.classes])
-                crawled_set = set([class_.code for class_ in subject.classes])
-                new_classes_set = crawled_set - old_set
-                new_classes = [
-                    class_
-                    for class_ in subject.classes
-                    if class_.code in new_classes_set
-                ]
-                for class_ in new_classes:
-                    class_.subject_id = must_be_int(old.id)
-                    class_.subject = old
-                    session.add(class_)
+                if include_classes:
+                    old_codes = set([class_.code for class_ in old.classes])
+                    new_codes = crawled_codes - old_codes
+                    existing_codes = crawled_codes & old_codes
+                    # Copy first: assigning class_.subject removes it from
+                    # subject.classes (back_populates) while iterating.
+                    new_classes = [
+                        class_ for class_ in subject.classes if class_.code in new_codes
+                    ]
+                    for class_ in new_classes:
+                        class_.subject_id = must_be_int(old.id)
+                        class_.subject = old
+                        session.add(class_)
 
                 SubjectRepository.__update_crawled_subject_core_data(
                     old, subject, session
                 )
                 if building not in old.buildings:
-                    has_add_to_building = True
+                    added_to_building = True
                     old.buildings.append(building)
                 session.add(old)
             else:
+                if include_classes:
+                    new_codes = crawled_codes
+                else:
+                    subject.classes = []
                 subject.buildings = [building]
                 session.add(subject)
 
             try:
                 session.commit()
-                if old is not None:
-                    if len(old_set) == 0:
-                        sucess.append(
-                            f"{subject_code} - {len(new_classes_set)} turmas cadastradas"
-                        )
-                    if has_add_to_building:
-                        sucess.append(
-                            f"{subject_code} - adicionado ao prédio {building.name}"
-                        )
-                    if len(old_set) > 0:
-                        sucess.append(
-                            f"{subject_code} - {len(new_classes_set)} novas turmas cadastradas pelo prédio {building.name} e {len(old_set)} turmas já cadastradas"
-                        )
-                else:
-                    sucess.append(
-                        f"{subject_code} - {len(subject.classes)} turmas cadastradas"
-                    )
-
             except Exception as e:  # noqa: E722
                 print(e)
                 session.reset()
@@ -240,10 +237,47 @@ class SubjectRepository:
                     f"Erro ao salvar informações da disciplina {subject_code}"
                 )
                 failed.append(subject_code)
+                continue
+
+            sucess.append(
+                SubjectRepository.__crawl_success_message(
+                    subject_code=subject_code,
+                    building_name=building.name,
+                    is_new=old is None,
+                    added_to_building=added_to_building,
+                    include_classes=include_classes,
+                    new_classes=len(new_codes),
+                    existing_classes=len(existing_codes),
+                )
+            )
 
         return SubjectCrawlResponse(
             codes=subjects_codes, sucess=sucess, failed=failed, errors=errors
         )
+
+    @staticmethod
+    def __crawl_success_message(
+        *,
+        subject_code: str,
+        building_name: str,
+        is_new: bool,
+        added_to_building: bool,
+        include_classes: bool,
+        new_classes: int,
+        existing_classes: int,
+    ) -> str:
+        if is_new:
+            status = f"disciplina cadastrada no prédio {building_name}"
+        elif added_to_building:
+            status = f"disciplina adicionada ao prédio {building_name}"
+        else:
+            status = "dados da disciplina atualizados"
+        if not include_classes:
+            return f"{subject_code} - {status}"
+        classes = f"{new_classes} turmas novas cadastradas"
+        if existing_classes > 0:
+            classes += f", {existing_classes} já estavam cadastradas"
+        return f"{subject_code} - {status}; {classes}"
 
     @staticmethod
     def __update_crawled_class_core_data(
@@ -258,7 +292,9 @@ class SubjectRepository:
 
     @staticmethod
     async def crawler_update_many(
-        subject_codes: list[str], session: Session
+        subject_codes: list[str],
+        session: Session,
+        type: CrawlerType = CrawlerType.JUPITER,
     ) -> SubjectCrawlResponse:
         errors: list[str] = []
         sucess: list[str] = []
@@ -274,7 +310,7 @@ class SubjectRepository:
                 continue
 
             try:
-                updated = await JupiterCrawler.crawl_subject_static(subject_code)
+                updated = await SubjectRepository.__crawl_subject(subject_code, type)
             except Exception as e:  # noqa: E722
                 print(e)
                 session.reset()
@@ -282,24 +318,31 @@ class SubjectRepository:
                 failed.append(subject_code)
                 continue
 
-            if len(subject.classes) != len(updated.classes):
-                errors.append(
-                    f"Quantidade de turmas no jupiterWeb é diferente para disciplina {subject_code}"
-                )
-                failed.append(subject_code)
-                continue
-
-            subject.classes.sort(key=lambda x: x.code)
-            updated.classes.sort(key=lambda x: x.code)
-            for i in range(len(subject.classes)):
+            # Class codes carry the year/semester, so only the classes of the
+            # current offering (the ones Jupiter/Janus returned) are matched.
+            crawled_by_code = {class_.code: class_ for class_ in updated.classes}
+            matched = [
+                class_ for class_ in subject.classes if class_.code in crawled_by_code
+            ]
+            for class_ in matched:
                 SubjectRepository.__update_crawled_class_core_data(
-                    subject.classes[i], updated.classes[i], session
+                    class_, crawled_by_code[class_.code], session
                 )
-            SubjectRepository.update_crawled_subject_data(subject, updated, session)
+            SubjectRepository.__update_crawled_subject_core_data(
+                subject, updated, session
+            )
+            session.add(subject)
+            not_registered = len(crawled_by_code) - len(matched)
 
             try:
                 session.commit()
-                sucess.append(subject_code)
+                message = f"{subject_code} - {len(matched)} turmas atualizadas"
+                if not_registered > 0:
+                    message += (
+                        f", {not_registered} turmas do oferecimento atual ainda "
+                        "não cadastradas (use Importar para cadastrá-las)"
+                    )
+                sucess.append(message)
             except Exception as e:  # noqa: E722
                 print(e)
                 session.reset()
@@ -333,6 +376,20 @@ class SubjectRepository:
         )
         SubjectRepository.__update_subject_core_data(subject=subject, input=input)
         session.add(subject)
+        return subject
+
+    @staticmethod
+    def add_buildings(
+        *, subject: Subject, building_ids: list[int], session: Session
+    ) -> Subject:
+        """Adds buildings to the subject, skipping the ones already linked."""
+        current_ids = {building.id for building in subject.buildings}
+        new_ids = [id for id in dict.fromkeys(building_ids) if id not in current_ids]
+        if new_ids:
+            subject.buildings.extend(
+                BuildingRepository.get_by_ids(ids=new_ids, session=session)
+            )
+            session.add(subject)
         return subject
 
     @staticmethod

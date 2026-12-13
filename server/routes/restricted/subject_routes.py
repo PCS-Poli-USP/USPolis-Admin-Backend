@@ -7,6 +7,7 @@ from server.deps.repository_adapters.subject_repository_adapter import (
 from server.deps.session_dep import SessionDep
 from server.models.http.requests.subject_request_models import (
     CrawlSubject,
+    SubjectAddBuildings,
     SubjectRegister,
     SubjectUpdate,
     UpdateCrawlSubject,
@@ -33,17 +34,17 @@ async def crawl_subjects(
         calendar_ids=input.calendar_ids,
         subjects_codes=input.subject_codes,
         type=input.type,
+        include_classes=input.include_classes,
     )
     return response
 
 
 @router.patch("/crawl")
 async def update_crawl_subjects(
-    session: SessionDep,
     input: UpdateCrawlSubject,
+    repository: SubjectRepositoryDep,
 ) -> SubjectCrawlResponse:
-    response = await SubjectRepository.crawler_update_many(input.subject_codes, session)
-    return response
+    return await repository.crawler_update_many(input)
 
 
 @router.post("")
@@ -52,6 +53,15 @@ def create_subject(
 ) -> SubjectResponse:
     """Create a subject"""
     subject = repository.create(input=subject_input)
+    return SubjectResponse.from_subject(subject)
+
+
+@router.post("/{subject_id}/buildings")
+def add_subject_buildings(
+    subject_id: int, input: SubjectAddBuildings, repository: SubjectRepositoryDep
+) -> SubjectResponse:
+    """Add an existing subject to buildings, keeping the ones it already has"""
+    subject = repository.add_buildings(id=subject_id, building_ids=input.building_ids)
     return SubjectResponse.from_subject(subject)
 
 
