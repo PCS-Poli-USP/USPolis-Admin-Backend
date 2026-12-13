@@ -9,14 +9,20 @@ from server.models.database.subject_db_model import Subject
 from server.models.http.requests.subject_request_models import (
     SubjectRegister,
     SubjectUpdate,
+    UpdateCrawlSubject,
 )
-from server.repositories.subject_repository import SubjectRepository
+from server.models.http.responses.subject_response_models import SubjectCrawlResponse
+from server.repositories.subject_repository import (
+    SubjectNotFound,
+    SubjectRepository,
+)
 from server.services.security.buildings_permission_checker import (
     BuildingPermissionChecker,
 )
 from server.services.security.subjects_permission_checker import (
     SubjectPermissionChecker,
 )
+from server.utils.must_be_int import must_be_int
 
 
 class SubjectRepositoryAdapter:
@@ -52,6 +58,18 @@ class SubjectRepositoryAdapter:
 
     def create(self, input: SubjectRegister) -> Subject:
         self.building_checker.check_permission(input.building_ids)
+        try:
+            existing = SubjectRepository.get_by_code(
+                code=input.code, session=self.session
+            )
+        except SubjectNotFound:
+            existing = None
+        if existing is not None:
+            # The code is unique across all buildings, and the subject may
+            # belong only to buildings this user can't see. The details let
+            # the frontend offer to add it to the user's buildings instead.
+            raise SubjectAlreadyExistsOnBuildings(existing)
+
         subject = SubjectRepository.create(input=input, session=self.session)
 
         try:
@@ -62,8 +80,34 @@ class SubjectRepositoryAdapter:
         self.session.refresh(subject)
         return subject
 
+    def add_buildings(self, id: int, building_ids: list[int]) -> Subject:
+        """Links an existing subject to more buildings, keeping the ones it has.
+
+        Same rule as the crawler, which also attaches an existing subject to
+        the requesting building: access to the target buildings is enough,
+        access to the subject itself is not required.
+        """
+        self.building_checker.check_permission(building_ids)
+        subject = SubjectRepository.get_by_id(id=id, session=self.session)
+        SubjectRepository.add_buildings(
+            subject=subject, building_ids=building_ids, session=self.session
+        )
+        self.session.commit()
+        self.session.refresh(subject)
+        return subject
+
     def update(self, id: int, input: SubjectUpdate) -> Subject:
-        self.checker.check_permission(object=id)
+        subject = SubjectRepository.get_by_id(id=id, session=self.session)
+        self.checker.check_permission(object=subject)
+        # Only the buildings that change must be the user's: linking a subject
+        # to, or unlinking it from, a building the user can't manage is not
+        # allowed, while the other buildings it already has are kept as is.
+        current_ids = {building.id for building in subject.buildings}
+        changed_ids = current_ids.symmetric_difference(input.building_ids)
+        if changed_ids:
+            self.building_checker.check_permission(
+                [must_be_int(building_id) for building_id in changed_ids]
+            )
         subject = SubjectRepository.update(id=id, input=input, session=self.session)
 
         try:
@@ -72,6 +116,20 @@ class SubjectRepositoryAdapter:
             self.session.rollback()
             raise SubjectAlreadyExists(input.code)
         return subject
+
+    async def crawler_update_many(
+        self, input: UpdateCrawlSubject
+    ) -> SubjectCrawlResponse:
+        """Refreshes subjects from Jupiter/Janus. All the existing subjects
+        must be on the user's buildings; codes that don't exist are reported
+        as not found by the repository."""
+        subjects = SubjectRepository.get_by_codes(
+            codes=input.subject_codes, session=self.session
+        )
+        self.checker.check_permission(object=subjects)
+        return await SubjectRepository.crawler_update_many(
+            input.subject_codes, self.session, input.type
+        )
 
     def delete(self, id: int) -> None:
         subject = SubjectRepository.get_by_id(id=id, session=self.session)
@@ -85,6 +143,25 @@ class SubjectAlreadyExists(HTTPException):
         super().__init__(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"A disciplina {subject_code} já existe",
+        )
+
+
+class SubjectAlreadyExistsOnBuildings(HTTPException):
+    """409 for a create whose code already exists, with what the frontend
+    needs to offer adding the existing subject to the user's buildings."""
+
+    def __init__(self, subject: Subject) -> None:
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": f"A disciplina {subject.code} já existe",
+                "error": "SUBJECT_ALREADY_EXISTS",
+                "subject_id": subject.id,
+                "subject_code": subject.code,
+                "subject_name": subject.name,
+                "building_ids": [building.id for building in subject.buildings],
+                "building_names": [building.name for building in subject.buildings],
+            },
         )
 
 
