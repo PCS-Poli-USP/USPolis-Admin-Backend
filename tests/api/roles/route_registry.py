@@ -163,6 +163,8 @@ ROUTE_REGISTRY: dict[RouteKey, Rule] = {
     ("GET", "/allocations/events"): PUBLIC,
     ("GET", "/allocations/resources"): PUBLIC,
     ("GET", "/auth/get-tokens"): PUBLIC,
+    # Android app login: validates the Google idToken itself, like get-tokens
+    ("POST", "/mobile/authentication/login"): PUBLIC,
     ("GET", "/auth/refresh-token"): PUBLIC,
     ("POST", "/auth/logout"): PUBLIC,
     ("GET", "/courses"): PUBLIC,

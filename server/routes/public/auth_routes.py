@@ -1,6 +1,9 @@
+from typing import Literal
+
 from fastapi import APIRouter, Body, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlmodel import Session
 
 from server.config import CONFIG
 from server.deps.authenticate import AuthenticationClient
@@ -39,35 +42,37 @@ class RefreshTokenResponse(BaseModel):
 SESSION_COOKIE_AGE = 60 * 60 * 24 * SESSION_MAX_AGE_DAYS
 
 
-def _set_session_cookie(response: Response, token: str) -> None:
+def _default_samesite() -> Literal["lax", "none"]:
+    return "none" if CONFIG.development else "lax"
+
+
+def _set_session_cookie(
+    response: Response, token: str, samesite: Literal["lax", "none"] | None = None
+) -> None:
     response.set_cookie(
         key="session",
         value=token,
         httponly=True,
         secure=True,
-        samesite="none" if CONFIG.development else "lax",
+        samesite=samesite or _default_samesite(),
         max_age=SESSION_COOKIE_AGE,
         path="/",
     )
 
 
-@router.get("/get-tokens")
-def get_tokens(
-    auth_code: str, request: Request, response: Response, session: SessionDep
-) -> AuthResponse:
-    access_token, refresh_token = AuthenticationClient.exchange_auth_code_for_tokens(
-        auth_code
-    )
-    if access_token is None or refresh_token is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="null token received"
-        )
-    user_info = AuthenticationClient.get_user_info(access_token)
-    user = UserRepository.get_from_auth(user_info=user_info, session=session)
-    UserRepository.sync_picture(user=user, picture=user_info.picture, session=session)
+def start_user_session(
+    *,
+    user_id: int,
+    request: Request,
+    response: Response,
+    session: Session,
+    samesite: Literal["lax", "none"],
+) -> None:
+    """Renew the session from the request cookie (or start one) and set the
+    `session` cookie. Shared by the web login (`/auth/get-tokens`) and the
+    Android app login (`/mobile/authentication/login`); the caller commits."""
     user_agent = request.headers.get("user-agent")
     ip_address = get_client_ip(request)
-    user_id = must_be_int(user.id)
 
     issued: IssuedSession | None = None
     session_token = request.cookies.get("session")
@@ -93,11 +98,33 @@ def get_tokens(
             session=session,
         )
 
-    if issued is not None:
-        _set_session_cookie(response, issued.token)
-    else:
+    if issued is None:
         response.delete_cookie("session")
+        return
+    _set_session_cookie(response, issued.token, samesite)
 
+
+@router.get("/get-tokens")
+def get_tokens(
+    auth_code: str, request: Request, response: Response, session: SessionDep
+) -> AuthResponse:
+    access_token, refresh_token = AuthenticationClient.exchange_auth_code_for_tokens(
+        auth_code
+    )
+    if access_token is None or refresh_token is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="null token received"
+        )
+    user_info = AuthenticationClient.get_user_info(access_token)
+    user = UserRepository.get_from_auth(user_info=user_info, session=session)
+    UserRepository.sync_picture(user=user, picture=user_info.picture, session=session)
+    start_user_session(
+        user_id=must_be_int(user.id),
+        request=request,
+        response=response,
+        session=session,
+        samesite=_default_samesite(),
+    )
     session.commit()
     return AuthResponse(access_token=access_token, refresh_token=refresh_token)
 

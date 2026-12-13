@@ -174,6 +174,32 @@ class AuthenticationClient:
             )
 
     @staticmethod
+    def exchange_server_auth_code_for_tokens(
+        server_auth_code: str,
+    ) -> tuple[str | None, str | None]:
+        """Exchange the serverAuthCode of the native Google Sign-In (Android
+        app) for Google tokens. No redirect_uri: the code wasn't issued by a
+        redirect flow."""
+        data = {
+            "code": server_auth_code,
+            "client_id": CONFIG.google_auth_client_id,
+            "client_secret": CONFIG.google_auth_client_secret,
+            "grant_type": "authorization_code",
+        }
+        response = requests.post(AuthenticationClient.token_url, data=data)
+        if response.status_code != 200:
+            # The body only carries the error code/description, never tokens.
+            logger.warning(
+                "Google serverAuthCode exchange failed (%s): %s",
+                response.status_code,
+                response.text,
+            )
+            return None, None
+
+        token_data = response.json()
+        return token_data.get("access_token"), token_data.get("refresh_token")
+
+    @staticmethod
     def refresh_access_token(refresh_token: str) -> Any:
         token_url = "https://oauth2.googleapis.com/token"
         client_id = CONFIG.google_auth_client_id
