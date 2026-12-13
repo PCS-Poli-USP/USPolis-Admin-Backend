@@ -1,10 +1,10 @@
-from datetime import datetime
 from typing import Unpack
 
 from sqlmodel import Session
 
 from server.models.database.user_db_model import User
 from server.models.dicts.database.user_database_dicts import UserModelDict
+from server.utils.brazil_datetime import BrazilDatetime
 from tests.factories.base.user_base_factory import UserBaseFactory
 from tests.factories.model.base_model_factory import BaseModelFactory
 
@@ -24,8 +24,8 @@ class UserModelFactory(BaseModelFactory[User]):
             "name": self.core_factory.get_random_name(),
             "email": self.core_factory.get_random_email(),
             "receive_emails": True,
-            "updated_at": datetime.now(),
-            "last_visited": datetime.now(),
+            "updated_at": BrazilDatetime.now_utc(),
+            "last_visited": BrazilDatetime.now_utc(),
             "created_by_id": None,
             "created_by": None,
             "buildings": [],

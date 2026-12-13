@@ -248,7 +248,20 @@ class TestLogging:
         line = str(message)
 
         assert plaintext not in line
-        assert "[REDACTED_API_KEY]&page=2" in line
+        assert "api_key=***REDACTED***&page=2" in line
+
+    def test_a_key_under_any_other_parameter_is_redacted_too(self) -> None:
+        _, plaintext = make_record()
+        message = LoggerMessage(
+            method="GET",
+            url=URL(f"http://x/search?q={plaintext}&page=2"),
+            type="Request",
+        )
+
+        line = str(message)
+
+        assert plaintext not in line
+        assert "q=[REDACTED_API_KEY]&page=2" in line
 
     def test_persisted_errors_record_which_key_made_the_request(
         self, monkeypatch: pytest.MonkeyPatch
